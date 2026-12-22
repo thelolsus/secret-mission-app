@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Мои миссии</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #eef0f3);
+    --card: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #17191c);
+    --hint: var(--tg-theme-hint-color, #69707a);
+    --btn: var(--tg-theme-button-color, #2474b5);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 16px calc(24px + env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--text);
+    font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p { margin: 0; }
+  .hint { color: var(--hint); font-size: 15px; }
+  .card { background: var(--card); border-radius: 14px; padding: 16px; margin-top: 14px; }
+  .top { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; color: var(--hint); }
+  .text { min-height: 72px; padding: 12px 0; overflow-wrap: anywhere; }
+  .text.hidden { color: var(--hint); }
+  .row { display: flex; gap: 8px; }
+  button {
+    flex: 1; min-height: 46px; padding: 8px 10px; border: 0; border-radius: 10px;
+    font: inherit; font-size: 16px; cursor: pointer; color: var(--text); background: var(--bg);
+  }
+  button.main { background: var(--btn); color: var(--btn-text); }
+  button:focus-visible { outline: 3px solid var(--btn); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Мои миссии</h1>
+  <p class="hint" id="hint">Показанная миссия сама спрячется через 10 секунд.</p>
+  <div id="list"></div>
+</main>
+<script>
+const SHOW_SECONDS = 10;
+const tg = window.Telegram && window.Telegram.WebApp;
+const list = document.getElementById("list");
+let shown = null, hideTimer = 0;
+
+// Миссии приходят после # в адресе: эта часть не отправляется на сервер страницы.
+function load() {
+  try {
+    const b64 = location.hash.match(/m=([\w-]+)/)[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { return null; }
+}
+
+const game = load();
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function status(m) {
+  if (m.s === "done") return "✅ Выполнена";
+  if (m.s === "burned") return "🔥 Раскрыта";
+  if (m.s !== "claimed") return "";
+  const left = Math.ceil(m.d - Date.now() / 1000);
+  return left > 0 ? "⏳ Осталось " + left + " с" : "⏳ Бот проверяет";
+}
+
+function show(id) {
+  clearTimeout(hideTimer);
+  shown = id;
+  if (id !== null) hideTimer = setTimeout(() => show(null), SHOW_SECONDS * 1000);
+  render();
+}
+
+function render() {
+  list.replaceChildren(...game.m.map((m, i) => {
+    const open = shown === m.i;
+    const card = el("section", "card");
+    const top = el("div", "top");
+    const st = el("span", "", status(m));
+    st.dataset.id = m.i;
+    top.append(el("span", "", "Миссия " + (i + 1)), st);
+    // Скрытого текста на странице нет совсем, подсмотреть его нельзя.
+    const text = el("p", open ? "text" : "text hidden", open ? m.t : "Миссия спрятана");
+    const row = el("div", "row");
+    const eye = el("button", "", open ? "🙈 Спрятать" : "👁 Показать");
+    eye.onclick = () => show(open ? null : m.i);
+    row.append(eye);
+    if (m.s === "open" || m.s === "claimed") {
+      const act = el("button", m.s === "open" ? "main" : "", m.s === "open" ? "Выполнена" : "Отменить");
+      act.onclick = () => tg.sendData((m.s === "open" ? "done" : "undone") + ":" + game.g + ":" + m.i);
+      row.append(act);
+    }
+    card.append(top, text, row);
+    return card;
+  }));
+}
+
+if (tg) { tg.ready(); tg.expand(); }
+if (game) {
+  render();
+  setInterval(() => game.m.forEach(m => {
+    const st = list.querySelector('[data-id="' + m.i + '"]');
+    if (st) st.textContent = status(m);
+  }), 1000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) show(null); });
+} else {
+  document.getElementById("hint").textContent = "Открой эту страницу кнопкой «📜 Мои миссии» в чате с ботом.";
+}
+</script>
+</body>
+</html>
